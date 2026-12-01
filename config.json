@@ -1,3 +1,4 @@
+
 {
   "site_name": "OLX POLAND",
   "base_url": "https://www.olx.pl",
@@ -46,6 +47,10 @@
     "aeroswift",
     "tech fleece",
     "coldgear",
+    "cold gear",
+    "bielizna",
+    "termiczna",
+    "odzież termiczna",
     "hoodie",
     "shirt",
     "vest",
@@ -54,10 +59,6 @@
     "fleece",
     "top",
     "longsleeve"
-    "bielizna",
-    "termiczna",
-    "cold gear",
-    "odzież termiczna"
   ],
   "excluded_keywords": [
     "buty",
