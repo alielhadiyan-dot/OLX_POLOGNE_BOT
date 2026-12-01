@@ -1,3 +1,4 @@
+
 import json
 import os
 import re
@@ -5,10 +6,11 @@ import time
 import requests
 
 from bs4 import BeautifulSoup
-from urllib.parse import quote, urljoin
+from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
 
 CONFIG_PATH = "config.json"
+
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -24,6 +26,17 @@ def load_config():
         return json.load(file)
 
 
+def normalize_url(url):
+    parts = urlsplit(url)
+    return urlunsplit((
+        parts.scheme,
+        parts.netloc,
+        parts.path.rstrip("/"),
+        "",
+        ""
+    ))
+
+
 def extract_price(text):
     if not text:
         return None
@@ -34,30 +47,44 @@ def extract_price(text):
     if not matches:
         return None
 
-    for match in matches:
-        cleaned = re.sub(r"[^\d]", "", match)
+    cleaned = re.sub(r"[^\d]", "", matches[0])
 
-        if cleaned:
-            try:
-                return float(cleaned)
-            except ValueError:
-                continue
-
-    return None
+    try:
+        return float(cleaned) if cleaned else None
+    except ValueError:
+        return None
 
 
-def extract_listing_id(url, card):
-    for attribute in ("data-id", "data-listing-id"):
-        value = card.get(attribute)
-        if value:
-            return str(value)
+def extract_image(card, base_url):
+    image = card.select_one("img")
 
-    match = re.search(r"ID([a-zA-Z0-9]+)", url)
+    if not image:
+        return None
 
-    if match:
-        return match.group(1)
+    image_url = (
+        image.get("src")
+        or image.get("data-src")
+        or image.get("data-original")
+    )
 
-    return url.rstrip("/").split("/")[-1]
+    if not image_url:
+        srcset = image.get("srcset")
+
+        if srcset:
+            image_url = srcset.split(",")[0].strip().split(" ")[0]
+
+    if not image_url:
+        return None
+
+    image_url = urljoin(base_url, image_url)
+
+    if not image_url.startswith(("http://", "https://")):
+        return None
+
+    if "no_thumbnail" in image_url.lower():
+        return None
+
+    return image_url
 
 
 def parse_card(card, base_url):
@@ -66,15 +93,19 @@ def parse_card(card, base_url):
     if not link:
         return None
 
-    url = urljoin(base_url, link.get("href", ""))
+    url = normalize_url(urljoin(base_url, link.get("href", "")))
 
-    if "/oferta/" not in url and "/d/oferta/" not in url:
+    if not url.startswith(base_url):
+        return None
+
+    if "/oferta/" not in url:
         return None
 
     title_element = (
         card.select_one("h6")
         or card.select_one("[data-cy='ad-card-title']")
         or card.select_one("h4")
+        or card.select_one("h3")
     )
 
     if not title_element:
@@ -91,26 +122,17 @@ def parse_card(card, base_url):
         or card.select_one("[data-cy='ad-card-price']")
     )
 
-    price_text = price_element.get_text(" ", strip=True) if price_element else ""
+    price_text = (
+        price_element.get_text(" ", strip=True)
+        if price_element else ""
+    )
+
     price_pln = extract_price(price_text)
 
-    image_element = card.select_one("img")
-    image_url = None
+    image_url = extract_image(card, base_url)
 
-    if image_element:
-        image_url = (
-            image_element.get("src")
-            or image_element.get("data-src")
-            or image_element.get("srcset")
-        )
-
-        if image_url and "," in image_url:
-            image_url = image_url.split(",")[0].strip().split(" ")[0]
-
-        if image_url and image_url.startswith("//"):
-            image_url = "https:" + image_url
-
-    listing_id = extract_listing_id(url, card)
+    # L'URL complète évite les collisions entre identifiants OLX.
+    listing_id = url
 
     return {
         "id": listing_id,
@@ -126,6 +148,7 @@ def parse_card(card, base_url):
 
 def build_search_url(base_url, keyword):
     slug = quote(keyword, safe="")
+
     return (
         f"{base_url}/oferty/q-{slug}/"
         "?search%5Border%5D=created_at:desc"
@@ -151,10 +174,7 @@ def scrape_keyword(session, base_url, keyword, max_pages):
             )
 
             if response.status_code != 200:
-                print(
-                    f"[WARNING] HTTP {response.status_code} "
-                    f"for keyword: {keyword}"
-                )
+                print(f"[WARNING] HTTP {response.status_code}")
                 break
 
             soup = BeautifulSoup(response.text, "html.parser")
@@ -165,7 +185,7 @@ def scrape_keyword(session, base_url, keyword, max_pages):
             )
 
             if not cards:
-                print(f"[WARNING] No listing cards found for {keyword}")
+                print(f"[WARNING] No cards found for {keyword}")
                 break
 
             page_results = 0
@@ -198,6 +218,7 @@ def main():
     delay = float(config.get("request_delay_seconds", 0.8))
 
     session = requests.Session()
+
     all_listings = {}
     successful = 0
     failed = 0
@@ -222,7 +243,7 @@ def main():
 
         except Exception as error:
             failed += 1
-            print(f"[ERROR] Keyword {keyword}: {error}")
+            print(f"[ERROR] {keyword}: {error}")
 
         time.sleep(delay)
 
