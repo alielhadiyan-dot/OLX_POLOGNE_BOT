@@ -20,6 +20,16 @@ HEADERS = {
     "Accept-Language": "pl-PL,pl;q=0.9,en;q=0.8"
 }
 
+IMAGE_ATTRIBUTES = (
+    "src",
+    "data-src",
+    "data-original",
+    "data-lazy-src",
+    "data-image",
+    "data-img",
+    "data-original-src"
+)
+
 
 def load_config():
     with open(CONFIG_PATH, "r", encoding="utf-8") as file:
@@ -28,6 +38,7 @@ def load_config():
 
 def normalize_url(url):
     parts = urlsplit(url)
+
     return urlunsplit((
         parts.scheme,
         parts.netloc,
@@ -55,36 +66,219 @@ def extract_price(text):
         return None
 
 
-def extract_image(card, base_url):
-    image = card.select_one("img")
+def is_valid_image_url(url, base_url):
+    if not url:
+        return False
 
-    if not image:
-        return None
+    url = url.strip()
 
-    image_url = (
-        image.get("src")
-        or image.get("data-src")
-        or image.get("data-original")
+    if url.startswith("//"):
+        url = "https:" + url
+
+    url = urljoin(base_url, url)
+
+    if not url.startswith(("http://", "https://")):
+        return False
+
+    lower_url = url.lower()
+
+    invalid_terms = (
+        "no_thumbnail",
+        "placeholder",
+        "no-image",
+        "no_image",
+        "default-image",
+        "blank.gif"
     )
 
-    if not image_url:
-        srcset = image.get("srcset")
+    if any(term in lower_url for term in invalid_terms):
+        return False
 
-        if srcset:
-            image_url = srcset.split(",")[0].strip().split(" ")[0]
+    if lower_url.startswith("data:"):
+        return False
 
-    if not image_url:
+    return True
+
+
+def extract_srcset(srcset):
+    if not srcset:
         return None
 
-    image_url = urljoin(base_url, image_url)
+    candidates = []
 
-    if not image_url.startswith(("http://", "https://")):
+    for item in srcset.split(","):
+        parts = item.strip().split()
+
+        if not parts:
+            continue
+
+        url = parts[0]
+        quality = 0
+
+        if len(parts) > 1:
+            match = re.search(r"(\d+)", parts[1])
+
+            if match:
+                quality = int(match.group(1))
+
+        candidates.append((quality, url))
+
+    if not candidates:
         return None
 
-    if "no_thumbnail" in image_url.lower():
+    candidates.sort(reverse=True)
+
+    return candidates[0][1]
+
+
+def extract_image_from_element(element, base_url):
+    for attribute in IMAGE_ATTRIBUTES:
+        value = element.get(attribute)
+
+        if value and is_valid_image_url(value, base_url):
+            return urljoin(base_url, value)
+
+    for attribute in ("srcset", "data-srcset"):
+        value = element.get(attribute)
+        candidate = extract_srcset(value)
+
+        if candidate and is_valid_image_url(candidate, base_url):
+            return urljoin(base_url, candidate)
+
+    return None
+
+
+def extract_card_image(card, base_url):
+    # Recherche dans toutes les images de la carte.
+    for image in card.select("img"):
+        image_url = extract_image_from_element(image, base_url)
+
+        if image_url:
+            return image_url
+
+    # Certaines annonces utilisent des images en arrière-plan.
+    for element in card.select("[style]"):
+        style = element.get("style", "")
+
+        match = re.search(
+            r"background-image\s*:\s*url\(['\"]?(.*?)['\"]?\)",
+            style,
+            re.IGNORECASE
+        )
+
+        if match:
+            image_url = match.group(1)
+
+            if is_valid_image_url(image_url, base_url):
+                return urljoin(base_url, image_url)
+
+    return None
+
+
+def extract_json_images(data, results):
+    if isinstance(data, dict):
+        for key, value in data.items():
+            if key.lower() in (
+                "image",
+                "images",
+                "contenturl",
+                "thumbnailurl"
+            ):
+                if isinstance(value, str):
+                    results.append(value)
+
+                elif isinstance(value, list):
+                    for item in value:
+                        if isinstance(item, str):
+                            results.append(item)
+
+                        elif isinstance(item, dict):
+                            for subkey in (
+                                "url",
+                                "contentUrl",
+                                "src"
+                            ):
+                                if item.get(subkey):
+                                    results.append(item[subkey])
+
+                elif isinstance(value, dict):
+                    for subkey in (
+                        "url",
+                        "contentUrl",
+                        "src"
+                    ):
+                        if value.get(subkey):
+                            results.append(value[subkey])
+
+            else:
+                extract_json_images(value, results)
+
+    elif isinstance(data, list):
+        for item in data:
+            extract_json_images(item, results)
+
+
+def extract_image_from_detail(session, listing_url, base_url):
+    try:
+        response = session.get(
+            listing_url,
+            headers=HEADERS,
+            timeout=20
+        )
+
+        if response.status_code != 200:
+            print(
+                f"[IMAGE FALLBACK] HTTP {response.status_code}"
+            )
+            return None
+
+        soup = BeautifulSoup(response.text, "html.parser")
+
+        # 1. Image principale Open Graph.
+        for selector in (
+            'meta[property="og:image"]',
+            'meta[name="twitter:image"]',
+            'meta[property="twitter:image"]'
+        ):
+            element = soup.select_one(selector)
+
+            if element:
+                image_url = element.get("content")
+
+                if is_valid_image_url(image_url, base_url):
+                    return urljoin(base_url, image_url)
+
+        # 2. Images dans les données JSON-LD.
+        json_images = []
+
+        for script in soup.select(
+            'script[type="application/ld+json"]'
+        ):
+            try:
+                data = json.loads(script.string or script.get_text())
+                extract_json_images(data, json_images)
+            except Exception:
+                continue
+
+        for image_url in json_images:
+            if is_valid_image_url(image_url, base_url):
+                return urljoin(base_url, image_url)
+
+        # 3. Images de la galerie.
+        for image in soup.select("img"):
+            image_url = extract_image_from_element(
+                image,
+                base_url
+            )
+
+            if image_url:
+                return image_url
+
         return None
 
-    return image_url
+    except requests.RequestException as error:
+        print(f"[IMAGE FALLBACK ERROR] {error}")
+        return None
 
 
 def parse_card(card, base_url):
@@ -93,7 +287,9 @@ def parse_card(card, base_url):
     if not link:
         return None
 
-    url = normalize_url(urljoin(base_url, link.get("href", "")))
+    url = normalize_url(
+        urljoin(base_url, link.get("href", ""))
+    )
 
     if not url.startswith(base_url):
         return None
@@ -129,13 +325,10 @@ def parse_card(card, base_url):
 
     price_pln = extract_price(price_text)
 
-    image_url = extract_image(card, base_url)
-
-    # L'URL complète évite les collisions entre identifiants OLX.
-    listing_id = url
+    image_url = extract_card_image(card, base_url)
 
     return {
-        "id": listing_id,
+        "id": url,
         "title": title,
         "url": url,
         "price_text": price_text,
@@ -177,7 +370,10 @@ def scrape_keyword(session, base_url, keyword, max_pages):
                 print(f"[WARNING] HTTP {response.status_code}")
                 break
 
-            soup = BeautifulSoup(response.text, "html.parser")
+            soup = BeautifulSoup(
+                response.text,
+                "html.parser"
+            )
 
             cards = soup.select(
                 "div[data-testid='l-card'], "
@@ -197,7 +393,9 @@ def scrape_keyword(session, base_url, keyword, max_pages):
                     results.append(listing)
                     page_results += 1
 
-            print(f"[PAGE] {page_results} listings extracted")
+            print(
+                f"[PAGE] {page_results} listings extracted"
+            )
 
             if page_results == 0:
                 break
@@ -212,10 +410,22 @@ def scrape_keyword(session, base_url, keyword, max_pages):
 def main():
     config = load_config()
 
-    base_url = config["base_url"]
+    base_url = config["base_url"].rstrip("/")
     keywords = config["keywords"]
-    max_pages = int(config.get("max_pages_per_keyword", 2))
-    delay = float(config.get("request_delay_seconds", 0.8))
+
+    max_pages = int(
+        config.get("max_pages_per_keyword", 2)
+    )
+
+    delay = float(
+        config.get("request_delay_seconds", 0.8)
+    )
+
+    # Limite technique uniquement pour les ouvertures
+    # de pages individuelles servant à récupérer les images.
+    detail_fallback_limit = int(
+        config.get("max_detail_image_fallbacks", 250)
+    )
 
     session = requests.Session()
 
@@ -243,14 +453,59 @@ def main():
 
         except Exception as error:
             failed += 1
-            print(f"[ERROR] {keyword}: {error}")
+            print(f"[ERROR] Keyword {keyword}: {error}")
 
         time.sleep(delay)
 
-    output_path = config["incoming_file"]
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
-
     final_listings = list(all_listings.values())
+
+    # Récupération complémentaire des photos manquantes.
+    missing_images = [
+        listing
+        for listing in final_listings
+        if not listing.get("image_url")
+    ]
+
+    print("=" * 55)
+    print(f"[IMAGE] Listings without image: {len(missing_images)}")
+    print(
+        "[IMAGE] Detail-page fallback limit: "
+        f"{detail_fallback_limit}"
+    )
+
+    recovered = 0
+    attempted = 0
+
+    for listing in missing_images[:detail_fallback_limit]:
+        attempted += 1
+
+        print(
+            f"[IMAGE FALLBACK] {attempted}/"
+            f"{min(len(missing_images), detail_fallback_limit)} "
+            f"| {listing['title'][:70]}"
+        )
+
+        image_url = extract_image_from_detail(
+            session,
+            listing["url"],
+            base_url
+        )
+
+        if image_url:
+            listing["image_url"] = image_url
+            recovered += 1
+            print("[IMAGE RECOVERED]")
+        else:
+            print("[IMAGE NOT FOUND]")
+
+        time.sleep(0.25)
+
+    output_path = config["incoming_file"]
+
+    output_directory = os.path.dirname(output_path)
+
+    if output_directory:
+        os.makedirs(output_directory, exist_ok=True)
 
     with open(output_path, "w", encoding="utf-8") as file:
         json.dump(
@@ -260,10 +515,18 @@ def main():
             indent=2
         )
 
+    remaining_without_images = sum(
+        1 for listing in final_listings
+        if not listing.get("image_url")
+    )
+
     print("=" * 55)
     print(f"KEYWORDS SUCCESSFUL: {successful}")
     print(f"KEYWORDS FAILED: {failed}")
     print(f"UNIQUE LISTINGS FOUND: {len(final_listings)}")
+    print(f"DETAIL PAGES OPENED: {attempted}")
+    print(f"IMAGES RECOVERED: {recovered}")
+    print(f"LISTINGS STILL WITHOUT IMAGE: {remaining_without_images}")
     print(f"OUTPUT: {output_path}")
     print("=" * 55)
 
