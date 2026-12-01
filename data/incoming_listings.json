@@ -1,4 +1,62 @@
-
-{
-    "seen_ids": []
-}
+[
+  {
+    "id": "87",
+    "title": "Koszulka męska sportowa siłownia szara Under Armour /M",
+    "url": "https://www.olx.pl/d/oferta/koszulka-meska-sportowa-silownia-szara-under-armour-m-CID87-ID12bd9U.html?search_reason=search%7Corganic",
+    "price_text": "44,99 zł do negocjacji",
+    "price_pln": 4499.0,
+    "currency": "PLN",
+    "image_url": "/app/static/media/no_thumbnail.15f456ec5.svg",
+    "source": "OLX Poland"
+  },
+  {
+    "id": "88",
+    "title": "Bluza Under Armour Tottenham  YLG 14/16 lat",
+    "url": "https://www.olx.pl/d/oferta/bluza-under-armour-tottenham-ylg-14-16-lat-CID88-ID12RT4N.html?search_reason=search%7Corganic",
+    "price_text": "35 zł",
+    "price_pln": 35.0,
+    "currency": "PLN",
+    "image_url": "/app/static/media/no_thumbnail.15f456ec5.svg",
+    "source": "OLX Poland"
+  },
+  {
+    "id": "99",
+    "title": "Słuchawki bezprzew Soundcore o otwartej konstrukcji AeroFit Pro Czarne",
+    "url": "https://www.olx.pl/d/oferta/sluchawki-bezprzew-soundcore-o-otwartej-konstrukcji-aerofit-pro-czarne-CID99-ID19RsQZ.html?search_reason=search%7Corganic",
+    "price_text": "457 zł",
+    "price_pln": 457.0,
+    "currency": "PLN",
+    "image_url": "/app/static/media/no_thumbnail.15f456ec5.svg",
+    "source": "OLX Poland"
+  },
+  {
+    "id": "751",
+    "title": "CD Nowa-Polecam Kultowy Album CD Aerosmith Permanent Vacation",
+    "url": "https://www.olx.pl/d/oferta/cd-nowa-polecam-kultowy-album-cd-aerosmith-permanent-vacation-CID751-ID193lcW.html?search_reason=search%7Corganic",
+    "price_text": "45,98 zł",
+    "price_pln": 4598.0,
+    "currency": "PLN",
+    "image_url": "/app/static/media/no_thumbnail.15f456ec5.svg",
+    "source": "OLX Poland"
+  },
+  {
+    "id": "767",
+    "title": "Bielizna termiczna under armour cold gear young s unisex",
+    "url": "https://www.olx.pl/d/oferta/bielizna-termiczna-under-armour-cold-gear-young-s-unisex-CID767-IDYitUl.html?search_reason=search%7Corganic",
+    "price_text": "78 zł",
+    "price_pln": 78.0,
+    "currency": "PLN",
+    "image_url": "/app/static/media/no_thumbnail.15f456ec5.svg",
+    "source": "OLX Poland"
+  },
+  {
+    "id": "4042",
+    "title": "Aerosmith Pump   / folia /",
+    "url": "https://www.olx.pl/d/oferta/aerosmith-pump-folia-CID4042-IDJQe8A.html?search_reason=search%7Corganic",
+    "price_text": "34 zł",
+    "price_pln": 34.0,
+    "currency": "PLN",
+    "image_url": "/app/static/media/no_thumbnail.15f456ec5.svg",
+    "source": "OLX Poland"
+  }
+]
