@@ -29,6 +29,7 @@ def load_json(path, default):
 
 def save_json(path, data):
     directory = os.path.dirname(path)
+
     if directory:
         os.makedirs(directory, exist_ok=True)
 
@@ -97,10 +98,9 @@ def detect_brand(title):
 
 
 # ============================================================
-# FILTRAGE DES CATEGORIES
+# CATEGORIES
 # ============================================================
 
-# Exclusion absolue des shorts et leggings.
 EXCLUDED_CATEGORIES = [
     "short", "shorts", "shorty",
     "spodenki", "sort", "sorty",
@@ -110,14 +110,13 @@ EXCLUDED_CATEGORIES = [
     "getry", "pantaloni scurti"
 ]
 
-# Catégories recherchées.
 ALLOWED_CATEGORIES = [
     "pants", "pant", "trousers",
     "jogger", "joggers",
     "spodnie", "pantaloni",
 
     "jacket", "jackets", "windbreaker",
-    "kurtka", "geaca", "jacheta",
+    "kurtka",
 
     "hoodie", "sweatshirt", "sweater",
     "bluza", "hanorac",
@@ -125,9 +124,9 @@ ALLOWED_CATEGORIES = [
     "vest", "kamizelka", "bezrekawnik",
     "tracksuit", "dres", "dresowy",
 
-    "fleece", "coldgear", "cold gear",
+    "fleece", "polar",
+    "coldgear", "cold gear",
     "therma fit", "therma-fit",
-    "running division", "aeroswift",
     "longsleeve"
 ]
 
@@ -179,26 +178,45 @@ def download_image(url, max_bytes):
     if not url:
         return None
 
-    try:
-        response = requests.get(
-            url,
-            headers={"User-Agent": "Mozilla/5.0"},
-            timeout=20
-        )
-        response.raise_for_status()
+    for attempt in range(1, 4):
+        try:
+            response = requests.get(
+                url,
+                headers={
+                    "User-Agent": "Mozilla/5.0",
+                    "Referer": "https://www.olx.pl/"
+                },
+                timeout=20
+            )
 
-        content = response.content
+            response.raise_for_status()
 
-        if not content or len(content) > max_bytes:
-            return None
+            content = response.content
 
-        return Image.open(
-            io.BytesIO(content)
-        ).convert("RGB")
+            if not content or len(content) > max_bytes:
+                print("[IMAGE ERROR] Invalid image size")
+                return None
 
-    except Exception as error:
-        print(f"[IMAGE ERROR] {error}")
-        return None
+            image = Image.open(io.BytesIO(content))
+            image.verify()
+
+            image = Image.open(io.BytesIO(content)).convert("RGB")
+
+            if image.width < 50 or image.height < 50:
+                print("[IMAGE ERROR] Image too small")
+                return None
+
+            return image
+
+        except Exception as error:
+            print(
+                f"[IMAGE ERROR] Attempt {attempt}/3: {error}"
+            )
+
+            if attempt < 3:
+                time.sleep(1)
+
+    return None
 
 
 # ============================================================
@@ -230,6 +248,7 @@ def load_references(references_dir):
                 try:
                     image = Image.open(path).convert("RGB")
                     references[brand].append((filename, image))
+
                 except Exception as error:
                     print(f"[REFERENCE ERROR] {path}: {error}")
 
@@ -242,7 +261,7 @@ def load_references(references_dir):
 
 
 # ============================================================
-# MODELE CLIP
+# CLIP
 # ============================================================
 
 def get_image_embedding(image, model, processor, device):
@@ -510,7 +529,7 @@ def main():
             new_seen.add(listing_id)
             continue
 
-        # 2. Shorts et leggings interdits.
+        # 2. Catégorie obligatoire.
         if not is_apparel(title):
             print("[REJECTED] Excluded or unsupported category")
             rejected += 1
